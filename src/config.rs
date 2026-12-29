@@ -179,6 +179,24 @@ impl RussetConfig {
             })
     }
 
+    /// Returns true if an exempt live route should keep its authored path without a trailing slash.
+    ///
+    /// Exemptions written without a trailing slash (e.g. `ignore_link("/onboarding")`) represent
+    /// dynamic application routes whose router path has no trailing slash.
+    pub(crate) fn keeps_exact_path(&self, rel_path: &str) -> bool {
+        let path = format!("/{rel_path}");
+        let trimmed = path.trim_end_matches('/');
+        self.ignored
+            .iter()
+            .any(|p| !p.ends_with('/') && p == trimmed)
+            || self.prefixes.iter().any(|prefix| {
+                !prefix.ends_with('/')
+                    && trimmed
+                        .strip_prefix(prefix.as_str())
+                        .is_some_and(|s| s.is_empty() || s.starts_with('/'))
+            })
+    }
+
     /// Returns the configured timeout.
     pub fn get_timeout(&self) -> Duration {
         self.timeout

@@ -545,5 +545,8 @@ async fn hybrid_exemptions_are_scoped_and_skip_crawling() {
         .unwrap();
     assert!(report.broken_links.is_empty());
     assert_eq!(report.targets.len(), 1);
-    assert!(read(root.path(), "_site/index.html").contains("/docs/about/"));
+    let html = read(root.path(), "_site/index.html");
+    assert!(html.contains("/docs/about/"));
+    // Exemptions without a trailing slash keep their exact live route path.
+    assert!(html.contains(r#"href="/docs/old""#), "{html}");
 }

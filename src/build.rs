@@ -31,10 +31,11 @@ pub(crate) fn planned_file(path: &str) -> Option<bool> {
         .ok()
 }
 
-fn planned_linker(site: &SiteUrl) -> Linker<'_> {
-    Linker::new(site, &|path| {
-        planned_file(path).expect("rendering requires a plan")
-    })
+fn planned_linker<'a>(
+    site: &'a SiteUrl,
+    is_exact: &'a (dyn Fn(&str) -> bool + Sync),
+) -> Linker<'a> {
+    Linker::new(site, is_exact)
 }
 
 /// Options for one build.
@@ -522,7 +523,10 @@ async fn render_pages(
 ) -> Result<(Vec<ExportTarget>, SiteLinks, Duration)> {
     let staging = writer.root;
     let mut writing = Duration::ZERO;
-    let linker = planned_linker(site);
+    let is_exact = |path: &str| {
+        planned_file(path).expect("rendering requires a plan") || config.keeps_exact_path(path)
+    };
+    let linker = planned_linker(site, &is_exact);
     let mut targets = Vec::with_capacity(planned.len());
     let mut queue: VecDeque<_> = planned.into_iter().map(|t| (t, 0usize)).collect();
     let mut discovered = 0;
