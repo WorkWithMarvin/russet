@@ -36,3 +36,11 @@ pub use feed::Feed;
 pub use plan::{ExportSource, ExportTarget, RouteProvider};
 pub use provider::{RussetServiceProvider, Seo};
 pub use taxonomy::{Taxonomy, Term, TermLink};
+
+/// Returns true while the current task is rendering pages for a static build (`russet:build` / `russet:check`).
+///
+/// Middleware that adds per-request dynamic headers or nonces (such as Content Security Policy)
+/// can check this to emit deterministic static HTML.
+pub fn is_building() -> bool {
+    provider::in_build()
+}
