@@ -135,7 +135,11 @@ pub(crate) async fn live_reload(request: Request, next: Next) -> laravel::Result
             Body::from(bytes),
         )));
     };
-    let html = insert_script(&html, &script(&current_version(true).await?));
+    let nonce = laravel::view::csp_nonce();
+    let html = insert_script(
+        &html,
+        &script(&current_version(true).await?, nonce.as_deref()),
+    );
     parts.headers.remove(header::CONTENT_LENGTH);
     parts
         .headers
@@ -146,9 +150,16 @@ pub(crate) async fn live_reload(request: Request, next: Next) -> laravel::Result
     )))
 }
 
-fn script(version: &str) -> String {
+fn script(version: &str, csp_nonce: Option<&str>) -> String {
+    let open = match csp_nonce.filter(|nonce| !nonce.is_empty()) {
+        Some(nonce) => {
+            let escaped = escape_attr(nonce);
+            format!(r#"<script nonce="{escaped}">"#)
+        }
+        None => "<script>".to_owned(),
+    };
     format!(
-        r#"<script>(() => {{
+        r#"{open}(() => {{
   const version = "{version}";
   const check = () => fetch("{VERSION_PATH}", {{ cache: "no-store" }})
     .then((response) => response.ok ? response.text() : version)
@@ -157,6 +168,20 @@ fn script(version: &str) -> String {
   setTimeout(check, 1000);
 }})();</script>"#
     )
+}
+
+fn escape_attr(value: &str) -> String {
+    let mut escaped = String::with_capacity(value.len());
+    for ch in value.chars() {
+        match ch {
+            '&' => escaped.push_str("&amp;"),
+            '"' => escaped.push_str("&quot;"),
+            '<' => escaped.push_str("&lt;"),
+            '>' => escaped.push_str("&gt;"),
+            _ => escaped.push(ch),
+        }
+    }
+    escaped
 }
 
 /// Inserts `script` before the last `</body>`, or at the end if the page has none.
@@ -201,6 +226,17 @@ mod tests {
             "<html><BODY>a<s></BODY></html>"
         );
         assert_eq!(insert_script("<p>a</p>", "<s>"), "<p>a</p><s>");
+    }
+
+    #[test]
+    fn the_script_attaches_an_escaped_csp_nonce_when_present() {
+        assert!(script("v1", None).starts_with("<script>("));
+        assert!(script("v1", Some("")).starts_with("<script>("));
+        assert!(script("v1", Some("abc123")).starts_with(r#"<script nonce="abc123">("#));
+        assert!(
+            script("v1", Some(r#"a"b&<>"#))
+                .starts_with(r#"<script nonce="a&quot;b&amp;&lt;&gt;">("#)
+        );
     }
 
     #[test]

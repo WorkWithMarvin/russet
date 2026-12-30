@@ -150,3 +150,42 @@ async fn russet_drafts_shows_drafts_in_the_server_only() {
             .all(|t| t.canonical_path != "/blog/draft/")
     );
 }
+
+#[tokio::test]
+async fn live_reload_script_carries_the_request_csp_nonce() {
+    use laravel::http::{Middleware, Next, Request, Response};
+
+    #[derive(Clone, Copy, Default)]
+    struct FixedCspNonce;
+
+    impl Middleware for FixedCspNonce {
+        async fn handle(&self, request: Request, next: Next) -> laravel::Result<Response> {
+            laravel::view::use_csp_nonce("test-nonce-123");
+            Ok(next.run(request).await)
+        }
+    }
+
+    let t = tempfile::tempdir().unwrap();
+    write_post(t.path(), "one.md", "title: First");
+    let app = Application::configure()
+        .for_testing(t.path())
+        .with_env("APP_URL", "https://example.com")
+        .with_env("APP_DEBUG", "true")
+        .with_middleware(|m, _| {
+            m.prepend(FixedCspNonce);
+        })
+        .with_providers(|p| {
+            p.add(RussetServiceProvider);
+        })
+        .with_config(|c, _| {
+            c.section_mut::<RussetConfig>()
+                .collection(MarkdownCollection::new("blog").index("/blog/", "russet::collection"));
+        })
+        .create();
+
+    let html = app.get("/blog/").await.assert_ok().text();
+    assert!(
+        html.contains(r#"<script nonce="test-nonce-123">(() => {"#),
+        "live reload script must include the active CSP nonce: {html}"
+    );
+}
